@@ -11,6 +11,7 @@ Calistirma:
 import asyncio
 import io
 import json
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -27,7 +28,17 @@ except Exception:
     INPUT_AVAILABLE = False
 
 BASE_DIR = Path(__file__).resolve().parent
-INDEX_HTML_PATH = BASE_DIR / "index.html"
+
+
+def resource_path(name: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+    candidate = base / name
+    if candidate.exists():
+        return candidate
+    return BASE_DIR / name
+
+
+INDEX_HTML_PATH = resource_path("index.html")
 
 HOST = "0.0.0.0"
 PORT = 8000
@@ -351,5 +362,21 @@ async def health() -> dict:
 
 
 if __name__ == "__main__":
+    import socket
+
     import uvicorn
+
+    ips = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ips.append(s.getsockname()[0])
+    except Exception:
+        pass
+    print("=" * 52)
+    print("  Ortak Kontrol sunucusu basladi")
+    print("  Bu bilgisayarda : http://localhost:8000")
+    for ip in ips:
+        print(f"  Ayni agdaki cihazlar: http://{ip}:8000")
+    print("=" * 52)
     uvicorn.run(app, host=HOST, port=PORT)

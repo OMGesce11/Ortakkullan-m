@@ -36,6 +36,27 @@ Linux (X11) için ek olarak:
 sudo apt install python3-tk python3-xlib scrot
 ```
 
+## Paketli Sürümler (exe / AppImage)
+
+Python kurmadan çalıştırmak isteyenler için hazır paketler:
+
+- **Windows:** `Ortakkontrol.exe` — çift tıklayıp çalıştırın (konsol penceresi sunucu günlüğünü gösterir).
+- **Linux:** `Ortakkontrol-*.AppImage` — `chmod +x` sonrası çift tık veya `./Ortakkontrol-*.AppImage`.
+
+Paketler iki yolla elde edilir:
+
+1. **GitHub Actions (önerilen):** Depoda `Actions > Build` işini çalıştırın; `v*` etiketi push edilirse artifacts ve release'e otomatik eklenir.
+2. **Lokal derleme:**
+   ```bash
+   # Linux AppImage
+   ./build_appimage.sh
+
+   # Windows exe (Windows makinede)
+   pip install -r requirements.txt pyinstaller
+   pyinstaller Ortakkontrol.spec --noconfirm
+   # -> dist/Ortakkontrol.exe
+   ```
+
 ## Çalıştırma
 
 ```bash
@@ -66,3 +87,7 @@ Bu uygulama **kimlik doğrulaması içermez**: sunucuya ulaşan herkes masaüst�
 | `server.py` | Ana bilgisayar sunucusu (FastAPI + WebSocket + mss + pynput) |
 | `index.html` | Tek dosyalık istemci arayüzü (sunucu tarafından servis edilir) |
 | `requirements.txt` | Python bağımlılıkları |
+| `Ortakkontrol.spec` | PyInstaller paketleme yapılandırması (exe/AppImage ikisi de bunu kullanır) |
+| `build_appimage.sh` | Linux AppImage derleme scripti |
+| `tools/make_icon.py` | Uygulama ikonunu üretir (assets/icon.png, assets/icon.ico) |
+| `.github/workflows/build.yml` | Windows exe + Linux AppImage CI derlemesi |
