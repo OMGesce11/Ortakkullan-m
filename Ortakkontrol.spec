@@ -4,10 +4,26 @@
 
 block_cipher = None
 
+extra_hidden = []
+extra_binaries = []
+try:
+    from PyInstaller.utils.hooks import collect_submodules, collect_dynamic_libs
+    for _mod in ("aiortc", "av", "pylibsrtp", "pyee", "aioice", "cryptography"):
+        try:
+            extra_hidden += collect_submodules(_mod)
+        except Exception:
+            pass
+    try:
+        extra_binaries += collect_dynamic_libs("av")
+    except Exception:
+        pass
+except Exception:
+    pass
+
 a = Analysis(
     ["server.py"],
     pathex=[],
-    binaries=[],
+    binaries=extra_binaries,
     datas=[("index.html", ".")],
     hiddenimports=[
         "gui",
@@ -27,7 +43,8 @@ a = Analysis(
         "uvicorn.lifespan.on",
         "mss",
         "PIL._tkinter_finder",
-    ],
+        "pycloudflared",
+    ] + extra_hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

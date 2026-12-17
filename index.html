@@ -125,6 +125,7 @@
 <div id="topbar">
   <div id="brand">Ortak<span>Kontrol</span></div>
   <div id="peers"></div>
+  <div class="chip" id="transportChip"><span class="dot" style="background:#9aa0b0"></span><span id="transportText">Bağlanıyor…</span></div>
   <div class="stat" id="fpsStat">— fps</div>
 </div>
 
@@ -178,6 +179,8 @@ const sctx = screenCv.getContext("2d");
 const octx = overlayCv.getContext("2d");
 const peersEl = document.getElementById("peers");
 const fpsStat = document.getElementById("fpsStat");
+const transportChip = document.getElementById("transportChip");
+const transportText = document.getElementById("transportText");
 const toolbar = document.getElementById("toolbar");
 const kbBtn = document.getElementById("kbBtn");
 const rcBtn = document.getElementById("rcBtn");
@@ -202,6 +205,8 @@ let lastPointer = { x: 0.5, y: 0.5 };
 let longPressTimer = null;
 let longPressFired = false;
 let vkActive = false;
+let rtcPc = null;
+let rtcChannel = null;
 
 const KEY_MAP = {
   "Enter": "enter", "Tab": "tab", "Backspace": "backspace", "Escape": "esc",
@@ -246,6 +251,48 @@ function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
+function setTransport(text, color) {
+  transportText.textContent = text;
+  transportChip.querySelector(".dot").style.background = color;
+}
+
+function closeRTC() {
+  if (rtcChannel) { try { rtcChannel.close(); } catch {} }
+  if (rtcPc) { try { rtcPc.close(); } catch {} }
+  rtcChannel = null;
+  rtcPc = null;
+  setTransport("WebSocket", "#f1c40f");
+}
+
+function setupRTC(offerSdp) {
+  if (!window.RTCPeerConnection) { setTransport("WebSocket", "#f1c40f"); return; }
+  closeRTC();
+  try {
+    rtcPc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }],
+    });
+    rtcPc.ondatachannel = (e) => {
+      rtcChannel = e.channel;
+      rtcChannel.binaryType = "arraybuffer";
+      rtcChannel.onopen = () => setTransport("WebRTC", "#2ecc71");
+      rtcChannel.onclose = () => { setTransport("WebSocket", "#f1c40f"); };
+      rtcChannel.onmessage = (ev) => handleFrame(ev.data);
+    };
+    rtcPc.onconnectionstatechange = () => {
+      if (["failed", "closed", "disconnected"].includes(rtcPc.connectionState)) {
+        setTransport("WebSocket", "#f1c40f");
+      }
+    };
+    rtcPc.setRemoteDescription({ type: "offer", sdp: offerSdp })
+      .then(() => rtcPc.createAnswer())
+      .then((ans) => rtcPc.setLocalDescription(ans))
+      .then(() => send({ type: "rtc-answer", sdp: rtcPc.localDescription.sdp }))
+      .catch(() => setTransport("WebSocket", "#f1c40f"));
+  } catch {
+    setTransport("WebSocket", "#f1c40f");
+  }
+}
+
 function connect() {
   showConn("Sunucuya bağlanılıyor…");
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -272,6 +319,18 @@ function connect() {
         toolbar.style.display = "flex";
         layoutCanvases();
         renderPeers();
+        if (msg.rtc && window.RTCPeerConnection) {
+          setTransport("WebRTC kuruluyor…", "#4f8cff");
+          send({ type: "rtc-request" });
+        } else {
+          setTransport("WebSocket", "#f1c40f");
+        }
+        break;
+      case "rtc-offer":
+        setupRTC(msg.sdp);
+        break;
+      case "rtc-unavailable":
+        setTransport("WebSocket", "#f1c40f");
         break;
       case "peer-joined":
         if (msg.peer.id !== myId) {
@@ -296,6 +355,7 @@ function connect() {
 
   ws.onclose = () => {
     connected = false;
+    closeRTC();
     peers.clear();
     renderPeers();
     if (loginEl.style.display === "none") {

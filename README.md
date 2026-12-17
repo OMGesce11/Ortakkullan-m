@@ -5,7 +5,8 @@ Arkadaşlarınla aynı bilgisayarı ortak kontrol etmeyi sağlayan, düşük gec
 ## Özellikler
 
 - Tarayıcı üzerinden bağlantı — istemcide **kurulum yok** (Windows, Linux, Android, her modern tarayıcı)
-- Düşük gecikmeli JPEG ekran akışı (WebSocket, ~24 fps, 1600px genişliğe ölçeklenir)
+- **WebRTC + WebSocket hibrit akış:** Ekran görüntüsü, WebRTC DataChannel üzerinden P2P ve düşük gecikmeyle aktarılır (sinyalleşme mevcut WebSocket üzerinden); WebRTC kurulamazsa akış otomatik olarak WebSocket JPEG'e düşer — üst barda aktif taşıma gösterilir
+- **Otomatik geçici paylaşım linki:** GUI'deki "Paylaşım Linki Oluştur" düğmesi Cloudflare tüneli (`pycloudflared`) başlatır, `https://xxxx.trycloudflare.com` biçimli linki gösterir; tek tıkla kopyalanır, uygulama kapanınca sona erer
 - Kullanıcı adı + seçilebilir imleç rengi; tüm kullanıcılara canlı sanal imleç gösterimi (isim etiketli)
 - Gerçek fare tıklama, sağ tık, orta tık, tekerlek kaydırma ve klavye girişi (pynput)
 - Mobil için: dokunmatik sürükleme = fare hareketi, **uzun basma = sağ tık**, sanal klavye, ESC/TAB düğmeleri
@@ -14,13 +15,19 @@ Arkadaşlarınla aynı bilgisayarı ortak kontrol etmeyi sağlayan, düşük gec
 ## Mimari
 
 ```
-[Ana Bilgisayar]                          [İstemciler: tarayıcı]
-server.py (FastAPI + WebSocket)
- ├─ capture_loop: mss + Pillow            index.html (tek dosya)
- │   ekran → JPEG baytları  ────────────▶  Canvas (createImageBitmap)
- └─ /ws: JSON giriş olayları  ◀─────────  fare/dokunma/klavye
-     pynput ile gerçek kontrol             sanal imleç overlay
+[Ana Bilgisayar]                              [İstemciler: tarayıcı]
+server.py (FastAPI + WebSocket + aiortc)
+ ├─ WebRTC DataChannel (öncelikli)  ────────▶ Canvas (JPEG kareler, düşük gecikme)
+ │    sinyalleşme: mevcut /ws üzerinden
+ ├─ WebSocket JPEG (yedek taşıma)   ────────▶ Canvas (aynı çizim yolu)
+ ├─ /ws: imleç, fare/klavye olayları ◀─────── fare/dokunma/klavye
+ │    pynput ile gerçek kontrol               sanal imleç overlay
+ ├─ capture_loop: mss + Pillow (JPEG ~24fps)
+ └─ GUI (gui.py): durum, kullanıcılar, fps,
+    paylaşım linki (cloudflared tüneli)
 ```
+
+WebRTC bağlantısı doğrudan P2P kuramazsa (katı NAT, TURN yok) akış şeffaf biçimde WebSocket'e döner; imleç ve kontroller her durumda WebSocket ile taşınır.
 
 ## Kurulum (Ana Bilgisayar)
 
@@ -89,8 +96,14 @@ Açılan sayfada kullanıcı adınızı ve imleç renginizi seçip **Bağlan**'a
 
 - **Windows:** Ek kurulum gerekmez, doğrudan çalışır.
 - **Linux:** `pynput` ve `mss` **X11** altında çalışır. **Wayland** oturumlarında ekran yakalama ve girdi enjeksiyonu kısıtlanır; oturumu X11 (Xorg) olarak başlatın.
-- **Android/mobil:** "Klavye" düğmesi sistem klavyesini açar; ekran üzerinde uzun basmak sağ tık yapar. Klavye kısayolları (Ctrl+C vb.) masaüstü tarayıcıda desteklenir.
+- **Android/mobil:** "Klavye" düğmesi sistem klavyesini açar; ekran üzerinde uzun basmak sağ tık yapar. Klavye kısayolları (Ctrl+C vb.) masaüstü tarayıcıda desteklenir. Paylaşım linki Android tarayıcıdan doğrudan çalışır.
 - Uygulama güvenlik duvarı sorunu yaşarsanız 8000 portuna gelen bağlantıya izin verin.
+
+## Paylaşım Linki (Tünel)
+
+- GUI'de **"Paylaşım Linki Oluştur"** → `pycloudflared` cloudflared ikili dosyasını ilk kullanımda indirir (internet gerekir) ve geçici bir `https://....trycloudflare.com` adresi üretir.
+- Link **tek tıkla kopyalanır**; tünel uygulama kapatıldığında veya pencere kapatıldığında sonlanır.
+- Link yoksa arkadaşlarınız aynı ağdan `http://<ip>:8000` ile katılabilir.
 
 ## Güvenlik Uyarısı
 
@@ -100,9 +113,9 @@ Bu uygulama **kimlik doğrulaması içermez**: sunucuya ulaşan herkes masaüst�
 
 | Dosya | Açıklama |
 |---|---|
-| `server.py` | Ana bilgisayar sunucusu (FastAPI + WebSocket + mss + pynput) |
-| `gui.py` | Ana bilgisayar GUI'si (Tkinter: durum, kullanıcılar, fps, başlat/durdur) |
-| `index.html` | Tek dosyalık istemci arayüzü (sunucu tarafından servis edilir) |
+| `server.py` | Ana bilgisayar sunucusu (FastAPI + WebSocket + WebRTC/aiortc + mss + pynput) |
+| `gui.py` | Ana bilgisayar GUI'si (Tkinter: durum, kullanıcılar, fps, başlat/durdur, paylaşım linki) |
+| `index.html` | Tek dosyalık istemci arayüzü (WebRTC DataChannel + WebSocket yedek) |
 | `requirements.txt` | Python bağımlılıkları |
 | `Ortakkontrol.spec` | PyInstaller paketleme yapılandırması (exe/AppImage ikisi de bunu kullanır) |
 | `build_appimage.sh` | Linux AppImage derleme scripti |

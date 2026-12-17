@@ -36,14 +36,16 @@ class HostGUI:
         self.root = tk.Tk()
         self.root.title("Ortak Kontrol - Ana Bilgisayar")
         self.root.configure(bg=BG)
-        self.root.geometry("460x540")
-        self.root.minsize(420, 480)
+        self.root.geometry("460x600")
+        self.root.minsize(420, 540)
 
         self.server = uvicorn.Server(
             uvicorn.Config(app, host=HOST, port=PORT, log_level="warning")
         )
         self.server_thread = None
         self.log_queue = queue.Queue()
+        self.tunnel = None
+        self.tunnel_busy = False
 
         self._build_ui()
         self._start_server()
@@ -107,6 +109,36 @@ class HostGUI:
                         font=("Segoe UI", 9), bg=BG, fg=MUTED, justify="left")
         hint.pack(anchor="w", padx=16, pady=(2, 12))
 
+        tunnel = tk.LabelFrame(self.root, text="Geçici Paylaşım Linki",
+                               bg=BG, fg=MUTED, padx=12, pady=10,
+                               relief="flat", highlightthickness=1,
+                               highlightbackground="#2a2e3d")
+        tunnel.pack(fill="x", padx=16, pady=(0, 12))
+
+        self.tunnel_btn = tk.Button(tunnel, text="Paylaşım Linki Oluştur",
+                                    font=("Segoe UI", 10, "bold"),
+                                    bg=ACCENT, fg="white", relief="flat",
+                                    padx=12, pady=6, cursor="hand2",
+                                    command=self._create_tunnel)
+        self.tunnel_btn.pack(fill="x")
+
+        url_row = tk.Frame(tunnel, bg=BG)
+        url_row.pack(fill="x", pady=(8, 0))
+        self.tunnel_url = tk.Label(url_row, text="—", font=("Consolas", 10),
+                                   bg=BG, fg=ACCENT, anchor="w", wraplength=300)
+        self.tunnel_url.pack(side="left", fill="x", expand=True)
+        self.copy_btn = tk.Button(url_row, text="Linki Kopyala",
+                                  font=("Segoe UI", 9),
+                                  bg="#222634", fg=TEXT, relief="flat",
+                                  padx=8, pady=4, cursor="hand2", state="disabled",
+                                  command=self._copy_tunnel_url)
+        self.copy_btn.pack(side="right")
+
+        self.tunnel_status = tk.Label(tunnel, text="İnternete açılmadı (yalnızca yerel ağ).",
+                                      font=("Segoe UI", 8), bg=BG, fg=MUTED,
+                                      anchor="w", wraplength=320, justify="left")
+        self.tunnel_status.pack(anchor="w", pady=(4, 0))
+
     def _start_server(self) -> None:
         if self.server_thread and self.server_thread.is_alive():
             return
@@ -132,6 +164,65 @@ class HostGUI:
         else:
             self._start_server()
 
+    def _create_tunnel(self) -> None:
+        if self.tunnel_busy:
+            return
+        self.tunnel_busy = True
+        self.tunnel_btn.config(state="disabled", text="Link oluşturuluyor…")
+        self.tunnel_status.config(text="Cloudflare tüneli başlatılıyor, birkaç saniye sürebilir…")
+        threading.Thread(target=self._tunnel_work, daemon=True).start()
+
+    def _tunnel_work(self) -> None:
+        try:
+            from pycloudflared import try_cloudflare
+            urls = try_cloudflare(port=PORT, verbose=False)
+            url = urls.tunnel
+            process = urls.process
+            self.root.after(0, lambda: self._tunnel_ready(process, url))
+        except Exception as exc:
+            message = str(exc)
+            self.root.after(0, lambda: self._tunnel_failed(message))
+
+    def _tunnel_ready(self, process, url: str) -> None:
+        self.tunnel = process
+        self.tunnel_busy = False
+        self.tunnel_btn.config(state="normal", text="Linki Yenile")
+        self.tunnel_url.config(text=url)
+        self.copy_btn.config(state="normal")
+        self.tunnel_status.config(
+            text="Hazır! Bu linki paylaşan herkes tarayıcıdan katılabilir. "
+                 "Uygulama kapanınca link geçersiz olur.")
+
+    def _tunnel_failed(self, message: str) -> None:
+        self.tunnel_busy = False
+        self.tunnel_btn.config(state="normal", text="Paylaşım Linki Oluştur")
+        if "No module named" in message:
+            self.tunnel_status.config(text="pycloudflared kurulu değil: pip install pycloudflared")
+        else:
+            self.tunnel_status.config(text=f"Tünel başlatılamadı: {message[:120]}")
+
+    def _copy_tunnel_url(self) -> None:
+        url = self.tunnel_url.cget("text")
+        if not url or url == "—":
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(url)
+        self.copy_btn.config(text="Kopyalandı ✓")
+        self.root.after(1500, lambda: self.copy_btn.config(text="Linki Kopyala"))
+
+    def _stop_tunnel(self) -> None:
+        process = self.tunnel
+        self.tunnel = None
+        if process is None:
+            return
+        try:
+            process.terminate()
+        except Exception:
+            try:
+                process.kill()
+            except Exception:
+                pass
+
     def _refresh(self) -> None:
         clients = list(CLIENTS_EXPORT())
         self.users_list.delete(0, tk.END)
@@ -152,6 +243,7 @@ class HostGUI:
 
     def _on_close(self) -> None:
         try:
+            self._stop_tunnel()
             self.server.should_exit = True
         finally:
             self.root.destroy()

@@ -28,6 +28,20 @@ try:
 except Exception:
     INPUT_AVAILABLE = False
 
+try:
+    from aiortc import (
+        RTCConfiguration,
+        RTCIceServer,
+        RTCPeerConnection,
+        RTCSessionDescription,
+    )
+    RTC_AVAILABLE = True
+except Exception:
+    RTC_AVAILABLE = False
+
+STUN_SERVERS = ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]
+RTC_MAX_BUFFER = 2 * 1024 * 1024
+
 BASE_DIR = Path(__file__).resolve().parent
 
 
@@ -119,6 +133,9 @@ class Client:
         self.cursor_x = 0.5
         self.cursor_y = 0.5
         self.cursor_dirty = True
+        self.pc = None
+        self.dc = None
+        self.rtc_active = False
 
 
 clients: dict = {}
@@ -188,7 +205,14 @@ async def capture_loop() -> None:
             dead = []
             for client in list(clients.values()):
                 try:
-                    await asyncio.wait_for(client.ws.send_bytes(frame), timeout=SEND_TIMEOUT)
+                    if client.rtc_active and client.dc is not None \
+                            and client.dc.readyState == "open":
+                        if client.dc.bufferedAmount > RTC_MAX_BUFFER:
+                            continue
+                        client.dc.send(frame)
+                    else:
+                        await asyncio.wait_for(client.ws.send_bytes(frame),
+                                               timeout=SEND_TIMEOUT)
                 except Exception:
                     dead.append(client)
             for client in dead:
@@ -296,6 +320,70 @@ def validate_color(color: str) -> str:
 app = FastAPI(title="Ortak Masaustu Kontrol")
 
 
+def reset_rtc(client: Client) -> None:
+    client.rtc_active = False
+    client.dc = None
+    client.pc = None
+
+
+async def handle_rtc(client: Client, msg: dict) -> None:
+    if not RTC_AVAILABLE:
+        await client.ws.send_text(json.dumps({"type": "rtc-unavailable"}))
+        return
+
+    if msg.get("type") == "rtc-request":
+        if client.pc is not None:
+            return
+        try:
+            pc = RTCPeerConnection(RTCConfiguration(
+                iceServers=[RTCIceServer(urls=STUN_SERVERS)]))
+            dc = pc.createDataChannel("frames", ordered=False, maxRetransmits=0)
+            client.dc = dc
+
+            @dc.on("open")
+            def on_open():
+                client.rtc_active = True
+
+            @dc.on("close")
+            def on_close():
+                client.rtc_active = False
+
+            @pc.on("connectionstatechange")
+            async def on_state():
+                if pc.connectionState in ("failed", "closed"):
+                    client.rtc_active = False
+
+            offer = await pc.createOffer()
+            await pc.setLocalDescription(offer)
+            client.pc = pc
+            await client.ws.send_text(json.dumps({
+                "type": "rtc-offer",
+                "sdp": pc.localDescription.sdp,
+            }))
+        except Exception:
+            reset_rtc(client)
+            await client.ws.send_text(json.dumps({"type": "rtc-unavailable"}))
+        return
+
+    if msg.get("type") == "rtc-answer" and client.pc is not None:
+        try:
+            desc = RTCSessionDescription(sdp=msg.get("sdp", ""), type="answer")
+            await client.pc.setRemoteDescription(desc)
+        except Exception:
+            reset_rtc(client)
+
+
+async def close_rtc(client: Client) -> None:
+    pc, client.pc = client.pc, None
+    client.rtc_active = False
+    client.dc = None
+    if pc is not None:
+        try:
+            await pc.close()
+        except Exception:
+            pass
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
     await ws.accept()
@@ -321,6 +409,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
             "id": client.id,
             "color": client.color,
             "screen": screen_size,
+            "rtc": RTC_AVAILABLE,
             "peers": peers,
         }))
         await broadcast({"type": "peer-joined",
@@ -343,11 +432,14 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 handle_mouse(client, msg)
             elif mtype == "key":
                 await asyncio.to_thread(handle_key, msg)
+            elif mtype in ("rtc-request", "rtc-answer"):
+                await handle_rtc(client, msg)
     except WebSocketDisconnect:
         pass
     except Exception:
         pass
     finally:
+        await close_rtc(client)
         if client and clients.get(client.id) is client:
             clients.pop(client.id, None)
             await broadcast({"type": "peer-left", "id": client.id})
