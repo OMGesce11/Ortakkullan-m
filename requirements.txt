@@ -3,3 +3,5 @@ uvicorn[standard]>=0.29
 mss>=9.0
 Pillow>=10.0
 pynput>=1.7
+aiortc>=1.9
+pycloudflared>=0.2.0
