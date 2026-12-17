@@ -1,0 +1,56 @@
+# -*- mode: python ; coding: utf-8 -*-
+# PyInstaller spec: Ortak Kontrol ana bilgisayar uygulamasi
+# Kullanim: pyinstaller Ortakkontrol.spec --noconfirm
+
+block_cipher = None
+
+a = Analysis(
+    ["server.py"],
+    pathex=[],
+    binaries=[],
+    datas=[("index.html", ".")],
+    hiddenimports=[
+        "uvicorn.logging",
+        "uvicorn.loops",
+        "uvicorn.loops.auto",
+        "uvicorn.loops.asyncio",
+        "uvicorn.protocols",
+        "uvicorn.protocols.http",
+        "uvicorn.protocols.http.auto",
+        "uvicorn.protocols.http.h11_impl",
+        "uvicorn.protocols.websockets",
+        "uvicorn.protocols.websockets.auto",
+        "uvicorn.protocols.websockets.wsproto_impl",
+        "uvicorn.lifespan",
+        "uvicorn.lifespan.on",
+        "mss",
+        "PIL._tkinter_finder",
+    ],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    cipher=block_cipher,
+    noarchive=False,
+)
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    [],
+    name="Ortakkontrol",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=True,
+    icon="assets/icon.ico" if __import__("os").path.exists("assets/icon.ico") else None,
+)
