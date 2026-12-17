@@ -11,6 +11,7 @@ Calistirma:
 import asyncio
 import io
 import json
+import socket
 import sys
 import time
 import uuid
@@ -124,6 +125,14 @@ clients: dict = {}
 screen_size = {"w": 0, "h": 0}
 latest_frame: bytes = b""
 frame_lock = asyncio.Lock()
+STATS = {"fps": 0.0}
+
+
+def CLIENTS_EXPORT() -> list:
+    return [
+        {"name": c.name, "color": c.color}
+        for c in list(clients.values())
+    ]
 
 
 def read_screen_geometry() -> dict:
@@ -188,6 +197,7 @@ async def capture_loop() -> None:
         except Exception:
             pass
         elapsed = time.perf_counter() - start
+        STATS["fps"] = 1.0 / elapsed if elapsed > 0 else 0.0
         await asyncio.sleep(max(0.0, interval - elapsed))
 
 
@@ -361,9 +371,7 @@ async def health() -> dict:
     return {"status": "ok", "clients": len(clients), "screen": screen_size}
 
 
-if __name__ == "__main__":
-    import socket
-
+def run_console() -> None:
     import uvicorn
 
     ips = []
@@ -374,9 +382,21 @@ if __name__ == "__main__":
     except Exception:
         pass
     print("=" * 52)
-    print("  Ortak Kontrol sunucusu basladi")
+    print("  Ortak Kontrol sunucusu basladi (konsol modu)")
     print("  Bu bilgisayarda : http://localhost:8000")
     for ip in ips:
         print(f"  Ayni agdaki cihazlar: http://{ip}:8000")
     print("=" * 52)
     uvicorn.run(app, host=HOST, port=PORT)
+
+
+if __name__ == "__main__":
+    if "--no-gui" in sys.argv:
+        run_console()
+    else:
+        try:
+            import gui
+            gui.run()
+        except Exception as exc:
+            print(f"GUI baslatilamadi ({exc}); konsol moduna geciliyor.")
+            run_console()

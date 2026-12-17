@@ -10,6 +10,8 @@ a = Analysis(
     binaries=[],
     datas=[("index.html", ".")],
     hiddenimports=[
+        "gui",
+        "tkinter",
         "uvicorn.logging",
         "uvicorn.loops",
         "uvicorn.loops.auto",

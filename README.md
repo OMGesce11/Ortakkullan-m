@@ -45,8 +45,9 @@ Python kurmadan çalıştırmak isteyenler için hazır paketler:
 
 Paketler iki yolla elde edilir:
 
-1. **GitHub Actions (önerilen):** Depoda `Actions > Build` işini çalıştırın; `v*` etiketi push edilirse artifacts ve release'e otomatik eklenir.
-2. **Lokal derleme:**
+1. **Releases sayfası (önerilen):** Her `main` dalı güncellemesinde **"Ortak Kontrol — Son Sürümler"** release'i otomatik yenilenir; exe ve AppImage hep oradadır. Kalıcı sürüm için `v*` etiketi push edin (örn. `v1.0.0`), ayrı bir sürüm olarak eklenir.
+2. **Actions artifacts:** Depoda `Actions > Build` işinin artifacts bölümünden indirin.
+3. **Lokal derleme:**
    ```bash
    # Linux AppImage
    ./build_appimage.sh
@@ -59,8 +60,23 @@ Paketler iki yolla elde edilir:
 
 ## Çalıştırma
 
+### GUI ile (varsayılan)
+
 ```bash
 python server.py
+```
+
+Bir kontrol penceresi açılır: sunucu durumu, bağlantı adresleri, bağlı kullanıcılar (renkleriyle), canlı fps göstergesi ve "Sunucuyu Başlat/Durdur" düğmesi. Pencereyi kapatmak sunucuyu durdurur. Konsoldan çalıştırmak isterseniz: `python server.py --no-gui` (Tkinter yoksa otomatik konsol moduna düşer).
+
+### Paketli sürümler
+
+- **Windows:** `Ortakkontrol.exe` — çift tıkla çalışır; GUI penceresi açılır (yanında konsol günlüğü de görünür).
+- **Linux:** `Ortakkontrol-*.AppImage` — `chmod +x` sonrası çift tık; GUI penceresi açılır.
+
+### Konsol modu
+
+```bash
+python server.py --no-gui
 ```
 
 - Ana bilgisayarda: `http://localhost:8000`
@@ -85,6 +101,7 @@ Bu uygulama **kimlik doğrulaması içermez**: sunucuya ulaşan herkes masaüst�
 | Dosya | Açıklama |
 |---|---|
 | `server.py` | Ana bilgisayar sunucusu (FastAPI + WebSocket + mss + pynput) |
+| `gui.py` | Ana bilgisayar GUI'si (Tkinter: durum, kullanıcılar, fps, başlat/durdur) |
 | `index.html` | Tek dosyalık istemci arayüzü (sunucu tarafından servis edilir) |
 | `requirements.txt` | Python bağımlılıkları |
 | `Ortakkontrol.spec` | PyInstaller paketleme yapılandırması (exe/AppImage ikisi de bunu kullanır) |
